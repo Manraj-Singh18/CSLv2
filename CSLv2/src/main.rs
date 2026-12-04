@@ -1,3 +1,6 @@
-fn main() {
-    println!("Hello, world!");
+mod application;
+mod transport;
+
+fn main(){
+        application::chat::run();
 }
