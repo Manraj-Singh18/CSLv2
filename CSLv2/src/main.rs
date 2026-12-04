@@ -2,5 +2,5 @@ mod application;
 mod transport;
 
 fn main(){
-        application::chat::run();
+        transport::server::start_server();
 }
