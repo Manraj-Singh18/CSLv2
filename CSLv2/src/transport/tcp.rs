@@ -1,8 +1,8 @@
 use std::io::{self,Read};
 use std::net::TcpStream;
 
-pub fn make_connection() -> io::Result<TcpStream>{
-    let stream = TcpStream::connect("127.0.0.1:8080")?;
+pub fn make_connection(host: &str, port:u16) -> io::Result<TcpStream>{
+    let stream = TcpStream::connect(format!("{host}:{port}"))?;
     Ok(stream)
 
 }
