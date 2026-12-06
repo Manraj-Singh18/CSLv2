@@ -2,6 +2,7 @@ mod application;
 mod transport;
 mod tls;
 mod identity;
+use tls::policy::KXPOLICY::{PqOnly,PqPreferred,NoPQ};
 use std::env;
 use std::io;
 
@@ -22,8 +23,8 @@ fn main()-> Result<(), Box<dyn std::error::Error>>{
         //         }
         // }
         // Ok(())
-
-        let (connection, stream) = tls::client::connect_and_handshake("www.google.com", 443)?;
+        let policy_used: tls::policy::KXPOLICY = PqPreferred;
+        let (connection, stream) = tls::client::connect_and_handshake("www.google.com", 443,policy_used)?;
 
         println!("Protocol: {:?}", connection.protocol_version());
         println!(
