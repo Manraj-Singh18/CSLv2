@@ -23,7 +23,7 @@ fn main()-> Result<(), Box<dyn std::error::Error>>{
         // }
         // Ok(())
 
-        let (connection, stream) = tls::client::connect_and_handshake("www.cloudflare.com", 443)?;
+        let (connection, stream) = tls::client::connect_and_handshake("www.google.com", 443)?;
 
         println!("Protocol: {:?}", connection.protocol_version());
         println!(
