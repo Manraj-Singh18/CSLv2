@@ -4,6 +4,14 @@ use rustls::crypto::aws_lc_rs::kx_group::{X25519,
     SECP384R1,
     SECP256R1,
 };
+use rustls::ClientConnection;
+
+#[derive(Debug)]
+pub enum NegotiatedKX{
+    Hybrid,
+    Classical,
+    Unknown,
+}
 
 pub enum KXPOLICY {
     PqOnly,
@@ -28,4 +36,18 @@ pub fn client_policy(policy:KXPOLICY) -> Vec<&'static dyn SupportedKxGroup> {
             vec![X25519,SECP384R1,SECP256R1]
         }
     }
+}
+
+pub fn negotiated_group(connection: &ClientConnection) -> NegotiatedKX {
+    let key_exchage = connection
+        .negotiated_key_exchange_group()
+        .map(|g| format!("{:?}", g.name()));
+    match key_exchage.as_deref() {
+    Some("X25519MLKEM768") => NegotiatedKX::Hybrid,
+    Some("X25519") | Some("SECP384R1") | Some("SECP256R1") => {
+        NegotiatedKX::Classical
+    }
+    _ => NegotiatedKX::Unknown,
+}
+    
 }
