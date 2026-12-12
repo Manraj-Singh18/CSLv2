@@ -1,10 +1,14 @@
 use std::io::{self,Read};
 use std::net::TcpStream;
 
-pub fn make_connection(host: &str, port:u16) -> io::Result<TcpStream>{
-    let stream = TcpStream::connect(format!("{host}:{port}"))?;
-    Ok(stream)
+pub fn make_connection(host: &str, port: u16) -> io::Result<TcpStream> {
+    let address = format!("{host}:{port}");
+    println!("Attempting TCP connection to {address}");
 
+    let stream = TcpStream::connect(&address)?;
+
+    println!("Connected to {:?}", stream.peer_addr()?);
+    Ok(stream)
 }
 
 pub fn read_frame(stream: &mut TcpStream) -> io::Result<String>{
