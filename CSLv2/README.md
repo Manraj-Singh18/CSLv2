@@ -909,20 +909,13 @@ the full connection lifecycle; any performance measurement. See
 - **More comprehensive automated tests** — integration tests covering `connect()` dispatch for
   all states and policies, probe success/failure, and the `HybridSeen` enforcement path
   (Experiment E) against local endpoints.
-- **Additional TLS server interoperability testing** — real-world servers (e.g. public
-  hybrid-enabled endpoints), other TLS stacks, and HelloRetryRequest paths when a server
-  selects a group for which the client sent no key share.
 - **Benchmarking classical vs hybrid handshakes** — latency, CPU, and memory comparisons of
   X25519 vs `X25519MLKEM768` handshakes (including the larger key-share bytes visible in
   Experiment D's logs). **No benchmark results exist yet.**
 - **Improved observability** — replace `println!` debugging with structured logging (e.g.
   `tracing`), including probe outcomes and state transitions.
-- **Multiple backends / load-balanced hostnames** — the ratchet is hostname-keyed, so
-  mixed-capability backends behind one name need per-identity or majority-based capability
-  tracking.
 - **CLI/configuration surface** — expose policy, host, and port as arguments instead of
   constants in `main.rs`.
-- **TLS-secured chat** — wire the existing framing/chat scaffolding through the TLS client.
 
 ## Project Structure
 
