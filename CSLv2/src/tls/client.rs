@@ -1,20 +1,19 @@
 
 use std::net::TcpStream;
-use std::sync::{Arc,Mutex};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
 use crate::tls::host_state::HostStateStore;
-use std::thread;
-
-
 use crate::tls::{host_state, policy};
+use crate::tls::policy::KXPOLICY::{NoPQ, PqOnly};
 use crate::transport::tcp;
+use crate::identity::trust_store;
 
 use rustls::{
     ClientConfig,
     ClientConnection,
     pki_types::ServerName,
 };
-
-use crate::identity::trust_store;
 
 // --------------------------------------------------
 // TLS client configuration
@@ -59,8 +58,16 @@ pub fn connect_and_handshake(
     let mut connection = ClientConnection::new(client, server_name)?;
 
     while connection.is_handshaking() {
-        connection.complete_io(&mut stream)?;
+        println!("Before complete_io");
+
+        let result = connection.complete_io(&mut stream);
+
+        println!("After complete_io: {:?}", result);
+
+        result?;
     }
+
+    println!("Handshake completed");
 
     Ok((connection, stream))
 }
@@ -83,8 +90,13 @@ pub fn baseline(
         connect_and_handshake(host, port, config)?;
 
     let negotiated_group = policy::negotiated_group(&connection);
-    let mut store_guard = store.lock().unwrap();
-    store_guard.record_handshake_result(host, negotiated_group);
+
+    {
+        let mut store_guard = store.lock().unwrap();
+        store_guard.record_handshake_result(host, negotiated_group);
+    }
+
+    println!("Baseline: handshake completed");
 
     Ok((connection, stream))
 }
@@ -100,9 +112,17 @@ pub fn pq_only(
     (ClientConnection, TcpStream),
     Box<dyn std::error::Error>,
 > {
-    let config = client_config(policy::KXPOLICY::PqOnly)?;
+    println!("pq_only(): building hybrid-only config");
 
-    connect_and_handshake(host, port, config)
+    let config = client_config(PqOnly)?;
+
+    println!("pq_only(): starting TCP/TLS connection");
+
+    let result = connect_and_handshake(host, port, config);
+
+    println!("pq_only(): connect_and_handshake returned");
+
+    result
 }
 
 // --------------------------------------------------
@@ -116,10 +136,11 @@ pub fn classical_only(
     (ClientConnection, TcpStream),
     Box<dyn std::error::Error>,
 > {
-    let config = client_config(policy::KXPOLICY::NoPQ)?;
+    let config = client_config(NoPQ)?;
 
     connect_and_handshake(host, port, config)
 }
+
 // --------------------------------------------------
 // Probe from classical to hybrid
 // --------------------------------------------------
@@ -129,18 +150,28 @@ pub fn classical_with_hybrid_probe(
     port: u16,
     store: Arc<Mutex<HostStateStore>>,
 ) -> Result<
-    (ClientConnection, TcpStream),
+    (
+        ClientConnection,
+        TcpStream,
+        JoinHandle<()>,
+    ),
     Box<dyn std::error::Error>,
 > {
-    // Establish the baseline connection.
+    // Establish the foreground baseline connection.
+    println!("Starting foreground baseline");
+
     let (connection, stream) =
         baseline(host, port, Arc::clone(&store))?;
 
-    // Own the hostname for the background thread.
+    println!("Foreground baseline completed");
+
     let probe_host = host.to_owned();
     let probe_store = Arc::clone(&store);
 
-    thread::spawn(move || {
+    // Start the hybrid-only probe in the background.
+    let handle = thread::spawn(move || {
+        println!("Background probe thread started");
+
         let state = {
             let store_guard = probe_store.lock().unwrap();
 
@@ -153,21 +184,24 @@ pub fn classical_with_hybrid_probe(
             match pq_only(&probe_host, port) {
                 Ok((_probe_connection, _probe_stream)) => {
                     let mut store_guard = probe_store.lock().unwrap();
+
                     store_guard.record_hybrid(&probe_host);
+
                     println!("Hybrid probe succeeded for {probe_host}");
                 }
 
                 Err(error) => {
-                    println!("Hybrid probe failed for {probe_host}: {error}");
+                    println!(
+                        "Hybrid probe failed for {probe_host}: {error}"
+                    );
                 }
             }
         }
     });
 
-    // Return the original connection immediately.
-    Ok((connection, stream))
+    // Return the foreground connection and background thread handle.
+    Ok((connection, stream, handle))
 }
-
 
 // --------------------------------------------------
 // High-level connection entry point
@@ -179,37 +213,56 @@ pub fn connect(
     user_policy: policy::KXPOLICY,
     store: Arc<Mutex<HostStateStore>>,
 ) -> Result<
-    (ClientConnection, TcpStream),
+    (
+        ClientConnection,
+        TcpStream,
+        Option<JoinHandle<()>>,
+    ),
     Box<dyn std::error::Error>,
 > {
     match user_policy {
         policy::KXPOLICY::PqPreferred => {
             let state = {
-            let store_guard = store.lock().unwrap();
-            store_guard.get_state(host).map(|record| record.state)
+                let store_guard = store.lock().unwrap();
+
+                store_guard
+                    .get_state(host)
+                    .map(|record| record.state)
             };
+
             match state {
-                Some(state) => match state {
-                    host_state::HostState::HybridSeen => {
-                        pq_only(host, port)
-                    }
-                    host_state::HostState::ClassicalSeen => {
-                        classical_with_hybrid_probe(host,port,store)
-                    }
-                    host_state::HostState::Unknown => {
-                        baseline(host, port, store)
-                    }
-                },
-                None => baseline(host, port, store),
+                Some(host_state::HostState::HybridSeen) => {
+                    let (connection, stream) = pq_only(host, port)?;
+
+                    Ok((connection, stream, None))
+                }
+
+                Some(host_state::HostState::ClassicalSeen) => {
+                    let (connection, stream, handle) =
+                        classical_with_hybrid_probe(host, port, store)?;
+
+                    Ok((connection, stream, Some(handle)))
+                }
+
+                Some(host_state::HostState::Unknown) | None => {
+                    let (connection, stream) =
+                        baseline(host, port, store)?;
+
+                    Ok((connection, stream, None))
+                }
             }
         }
 
         policy::KXPOLICY::PqOnly => {
-            pq_only(host, port)
+            let (connection, stream) = pq_only(host, port)?;
+
+            Ok((connection, stream, None))
         }
 
         policy::KXPOLICY::NoPQ => {
-            classical_only(host, port)
+            let (connection, stream) = classical_only(host, port)?;
+
+            Ok((connection, stream, None))
         }
     }
 }

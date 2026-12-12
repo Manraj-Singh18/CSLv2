@@ -12,12 +12,13 @@ pub enum NegotiatedKX{
     Classical,
     Unknown,
 }
-
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KXPOLICY {
     PqOnly,
     PqPreferred,
     NoPQ,
 } 
+
 impl Default for KXPOLICY {
     fn default() -> Self {
         KXPOLICY::PqPreferred
@@ -30,7 +31,7 @@ pub fn client_policy(policy:KXPOLICY) -> Vec<&'static dyn SupportedKxGroup> {
             vec![X25519MLKEM768]
         }
         KXPOLICY::PqPreferred => {
-            vec![X25519MLKEM768,X25519,SECP384R1,SECP256R1]
+            vec![X25519,X25519MLKEM768,SECP384R1,SECP256R1]
         }
         KXPOLICY::NoPQ => {
             vec![X25519,SECP384R1,SECP256R1]
